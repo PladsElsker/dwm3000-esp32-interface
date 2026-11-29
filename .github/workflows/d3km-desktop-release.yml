@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
-            args: ""
+            args: --bundles msi,nsis
           - platform: ubuntu-22.04
-            args: ""
+            args: --bundles appimage,deb
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
