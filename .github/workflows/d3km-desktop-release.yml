@@ -2,8 +2,6 @@ name: D3KM desktop release
 
 on:
   push:
-    branches:
-      - "ci/d3km-desktop-release"
     tags:
       - "d3km-v*"
 
@@ -71,69 +69,11 @@ jobs:
           projectPath: d3km
           tauriScript: npm run tauri
           args: ${{ matrix.args }}
-          tagName: ${{ startsWith(github.ref, 'refs/heads/') && format('d3km-v0.2.0-ci-validation-{0}', github.run_id) || github.ref_name }}
-          releaseName: ${{ startsWith(github.ref, 'refs/heads/') && format('D3KM CI validation run {0}', github.run_id) || format('D3KM {0}', github.ref_name) }}
-          releaseCommitish: ${{ startsWith(github.ref, 'refs/heads/') && 'main' || github.sha }}
+          tagName: ${{ github.ref_name }}
+          releaseName: D3KM ${{ github.ref_name }}
           releaseBody: |
             D3KM desktop application builds for Windows and Linux.
 
             Download the installer/package for your operating system from the release assets.
           releaseDraft: false
           prerelease: false
-
-  cleanup-validation-release:
-    name: Verify and remove temporary validation release
-    needs: build
-    if: always() && startsWith(github.ref, 'refs/heads/')
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Verify published installers and remove test release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          TEST_TAG: d3km-v0.2.0-ci-validation-${{ github.run_id }}
-        run: |
-          set -euo pipefail
-
-          cleanup() {
-            release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TEST_TAG}" --jq '.id' 2>/dev/null || true)"
-            if [[ -n "$release_id" ]]; then
-              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}" || true
-            fi
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TEST_TAG}" || true
-          }
-          trap cleanup EXIT
-
-          release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TEST_TAG}")"
-          asset_names="$(jq -r '.assets[].name' <<< "$release")"
-          release_url="$(jq -r '.html_url' <<< "$release")"
-
-          {
-            echo "### Temporary release asset verification"
-            echo
-            echo "Release: ${release_url}"
-            echo
-            echo 'Published assets:'
-            while IFS= read -r asset; do
-              echo "- $asset"
-            done <<< "$asset_names"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          has_extension() {
-            local extension="${1,,}"
-            while IFS= read -r asset; do
-              [[ "${asset,,}" == *"$extension" ]] && return 0
-            done <<< "$asset_names"
-            return 1
-          }
-
-          if [[ "$BUILD_RESULT" == "success" ]]; then
-            for extension in ".msi" ".exe" ".deb" ".appimage"; do
-              if ! has_extension "$extension"; then
-                echo "Missing expected release asset ending in: $extension" >&2
-                exit 1
-              fi
-            done
-          else
-            echo "Build matrix result was $BUILD_RESULT; removing any partial validation release."
-          fi
