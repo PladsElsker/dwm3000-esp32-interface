@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - ci/d3km-release-on-main-changes
     paths:
       - "d3km/**"
 
@@ -161,7 +160,7 @@ jobs:
           args: ${{ matrix.args }}
           tagName: d3km-v${{ needs.version.outputs.version }}
           releaseName: D3KM v${{ needs.version.outputs.version }}
-          releaseCommitish: ${{ startsWith(github.ref, 'refs/heads/') && 'main' || github.sha }}
+          releaseCommitish: ${{ github.sha }}
           releaseBody: |
             D3KM desktop application release v${{ needs.version.outputs.version }}.
 
@@ -170,68 +169,3 @@ jobs:
             Download the Windows installer or Linux package from the assets below.
           releaseDraft: false
           prerelease: false
-
-  cleanup-validation-release:
-    name: Verify and remove temporary PR release
-    needs: [version, build]
-    if: always() && github.ref == 'refs/heads/ci/d3km-release-on-main-changes'
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Verify published artifacts and clean up test release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-          BUILD_RESULT: ${{ needs.build.result }}
-        run: |
-          set -euo pipefail
-
-          if [[ -z "$RELEASE_VERSION" ]]; then
-            echo "Version generation did not complete; no test release to clean up."
-            exit 0
-          fi
-
-          tag="d3km-v${RELEASE_VERSION}"
-          release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" 2>/dev/null || true)"
-          if [[ -z "$release" ]]; then
-            if [[ "$BUILD_RESULT" == "success" ]]; then
-              echo "Build succeeded but the expected GitHub Release does not exist: $tag" >&2
-              exit 1
-            fi
-            echo "No release was created because the build result was $BUILD_RESULT."
-            exit 0
-          fi
-
-          assets="$(jq -r '.assets[].name' <<< "$release")"
-          {
-            echo "### Temporary PR release verification"
-            echo
-            echo "Version: $RELEASE_VERSION"
-            echo "Assets:"
-            while IFS= read -r asset; do echo "- $asset"; done <<< "$assets"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          has_extension() {
-            local extension="${1,,}"
-            while IFS= read -r asset; do
-              [[ "${asset,,}" == *"$extension" ]] && return 0
-            done <<< "$assets"
-            return 1
-          }
-
-          if [[ "$BUILD_RESULT" == "success" ]]; then
-            for extension in ".msi" ".exe" ".deb" ".appimage"; do
-              if ! has_extension "$extension"; then
-                echo "Missing release asset ending in $extension" >&2
-                exit 1
-              fi
-            done
-          else
-            echo "Build result was $BUILD_RESULT; removing partial release."
-          fi
-
-          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Temporary release still exists after cleanup: $tag" >&2
-            exit 1
-          fi
-          echo "Verified and deleted temporary release $tag."
