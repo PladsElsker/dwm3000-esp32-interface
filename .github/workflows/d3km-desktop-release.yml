@@ -73,7 +73,7 @@ jobs:
           args: ${{ matrix.args }}
           tagName: ${{ startsWith(github.ref, 'refs/heads/') && format('d3km-v0.2.0-ci-validation-{0}', github.run_id) || github.ref_name }}
           releaseName: ${{ startsWith(github.ref, 'refs/heads/') && format('D3KM CI validation run {0}', github.run_id) || format('D3KM {0}', github.ref_name) }}
-          releaseCommitish: ${{ github.sha }}
+          releaseCommitish: ${{ startsWith(github.ref, 'refs/heads/') && 'main' || github.sha }}
           releaseBody: |
             D3KM desktop application builds for Windows and Linux.
 
