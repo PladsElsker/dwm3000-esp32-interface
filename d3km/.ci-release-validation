@@ -1,1 +1,2 @@
 Temporary marker to trigger and validate the D3KM release workflow from the pull-request branch. This file must be removed after the test.
+Second trigger: run the D3KM release workflow after making the Windows version-update step use Bash explicitly.
