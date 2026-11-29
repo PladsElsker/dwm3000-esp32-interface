@@ -108,6 +108,7 @@ jobs:
             xdg-utils
 
       - name: Apply generated release version to D3KM build files
+        shell: bash
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
