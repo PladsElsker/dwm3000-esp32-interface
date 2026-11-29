@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "d3km-v*"
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -32,12 +31,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            build-essential \
+            curl \
             file \
             libasound2-dev \
-            libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
             librsvg2-dev \
-            patchelf
+            patchelf \
+            wget
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
