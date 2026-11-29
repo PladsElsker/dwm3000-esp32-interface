@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "d3km/**"
+      - ".github/workflows/d3km-desktop-release.yml"
 
 permissions:
   contents: write
