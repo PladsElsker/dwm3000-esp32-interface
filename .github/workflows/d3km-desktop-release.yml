@@ -2,6 +2,8 @@ name: D3KM desktop release
 
 on:
   push:
+    branches:
+      - "ci/d3km-desktop-release"
     tags:
       - "d3km-v*"
 
@@ -61,7 +63,21 @@ jobs:
         working-directory: d3km
         run: npm ci
 
+      - name: Build D3KM (branch validation)
+        if: startsWith(github.ref, 'refs/heads/')
+        working-directory: d3km
+        run: npm run tauri -- build ${{ matrix.args }}
+
+      - name: Upload test installers
+        if: startsWith(github.ref, 'refs/heads/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: d3km-${{ matrix.platform }}
+          path: d3km/src-tauri/target/release/bundle/
+          if-no-files-found: error
+
       - name: Build D3KM and publish installers
+        if: startsWith(github.ref, 'refs/tags/')
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
