@@ -2,16 +2,65 @@ name: D3KM desktop release
 
 on:
   push:
-    tags:
-      - "d3km-v*"
+    branches:
+      - main
+    paths:
+      - "d3km/**"
 
 permissions:
   contents: write
 
 jobs:
+  version:
+    name: Generate D3KM release version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Generate a unique patch version for this release
+        id: version
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          const packageJson = JSON.parse(fs.readFileSync('d3km/package.json', 'utf8'));
+          const tauriConfig = JSON.parse(fs.readFileSync('d3km/src-tauri/tauri.conf.json', 'utf8'));
+          const cargoToml = fs.readFileSync('d3km/src-tauri/Cargo.toml', 'utf8');
+          const cargoLock = fs.readFileSync('d3km/src-tauri/Cargo.lock', 'utf8');
+
+          const baseVersion = packageJson.version;
+          const semver = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/.exec(baseVersion);
+          if (!semver) throw new Error(`d3km/package.json version must be MAJOR.MINOR.PATCH; got ${baseVersion}`);
+
+          const cargoVersion = /^version\\s*=\\s*"([^"]+)"/m.exec(cargoToml)?.[1];
+          const lockVersion = /\\[\\[package\\]\\]\\s*\\nname = "d3km"\\s*\\nversion = "([^"]+)"/.exec(cargoLock)?.[1];
+          if (tauriConfig.version !== baseVersion || cargoVersion !== baseVersion || lockVersion !== baseVersion) {
+            throw new Error(`D3KM versions must match before release: package=${baseVersion}, tauri=${tauriConfig.version}, cargo=${cargoVersion}, lock=${lockVersion}`);
+          }
+
+          const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+          if (!Number.isSafeInteger(runNumber) || runNumber < 1) throw new Error('Invalid GitHub Actions run number');
+          const version = `${semver[1]}.${semver[2]}.${Number(semver[3]) + runNumber}`;
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\\n`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `D3KM base version: ${baseVersion}\\n\\nGenerated release version: **${version}**\\n\\nGitHub Actions run: ${runNumber}\\n`);
+          console.log(`D3KM release version: ${version}`);
+          NODE
+
   build:
-    name: Build (${{ matrix.platform }})
+    name: Build and release (${{ matrix.platform }})
+    needs: version
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -23,24 +72,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            curl \
-            file \
-            libasound2-dev \
-            libayatana-appindicator3-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            librsvg2-dev \
-            patchelf \
-            wget \
-            xdg-utils
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -57,11 +88,68 @@ jobs:
         with:
           workspaces: d3km/src-tauri
 
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \\
+            build-essential \\
+            curl \\
+            file \\
+            libasound2-dev \\
+            libayatana-appindicator3-dev \\
+            libssl-dev \\
+            libwebkit2gtk-4.1-dev \\
+            libxdo-dev \\
+            librsvg2-dev \\
+            patchelf \\
+            wget \\
+            xdg-utils
+
+      - name: Apply generated release version to D3KM build files
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const version = process.env.RELEASE_VERSION;
+
+          const packagePath = 'd3km/package.json';
+          const packageJson = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
+          packageJson.version = version;
+          fs.writeFileSync(packagePath, JSON.stringify(packageJson, null, 2) + '\\n');
+
+          const lockPath = 'd3km/package-lock.json';
+          const packageLock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+          packageLock.version = version;
+          packageLock.packages[''].version = version;
+          fs.writeFileSync(lockPath, JSON.stringify(packageLock, null, 2) + '\\n');
+
+          const tauriPath = 'd3km/src-tauri/tauri.conf.json';
+          const tauriConfig = JSON.parse(fs.readFileSync(tauriPath, 'utf8'));
+          tauriConfig.version = version;
+          fs.writeFileSync(tauriPath, JSON.stringify(tauriConfig, null, 2) + '\\n');
+
+          const cargoPath = 'd3km/src-tauri/Cargo.toml';
+          const cargoToml = fs.readFileSync(cargoPath, 'utf8');
+          const updatedCargo = cargoToml.replace(/(^\\[package\\][\\s\\S]*?^version\\s*=\\s*")[^"]+(")/m, `$1${version}$2`);
+          if (updatedCargo === cargoToml) throw new Error('Could not update Cargo.toml package version');
+          fs.writeFileSync(cargoPath, updatedCargo);
+
+          const cargoLockPath = 'd3km/src-tauri/Cargo.lock';
+          const cargoLock = fs.readFileSync(cargoLockPath, 'utf8');
+          const updatedLock = cargoLock.replace(/(\\[\\[package\\]\\]\\s*\\nname = "d3km"\\s*\\nversion = ")[^"]+(")/, `$1${version}$2`);
+          if (updatedLock === cargoLock) throw new Error('Could not update D3KM package version in Cargo.lock');
+          fs.writeFileSync(cargoLockPath, updatedLock);
+
+          console.log(`Building D3KM ${version}`);
+          NODE
+
       - name: Install frontend dependencies
         working-directory: d3km
         run: npm ci
 
-      - name: Build D3KM and publish installers
+      - name: Build D3KM and publish GitHub Release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,11 +157,14 @@ jobs:
           projectPath: d3km
           tauriScript: npm run tauri
           args: ${{ matrix.args }}
-          tagName: ${{ github.ref_name }}
-          releaseName: D3KM ${{ github.ref_name }}
+          tagName: d3km-v${{ needs.version.outputs.version }}
+          releaseName: D3KM v${{ needs.version.outputs.version }}
+          releaseCommitish: ${{ github.sha }}
           releaseBody: |
-            D3KM desktop application builds for Windows and Linux.
+            D3KM desktop application release v${{ needs.version.outputs.version }}.
 
-            Download the installer/package for your operating system from the release assets.
+            Built from commit ${{ github.sha }}.
+
+            Download the Windows installer or Linux package from the assets below.
           releaseDraft: false
           prerelease: false
