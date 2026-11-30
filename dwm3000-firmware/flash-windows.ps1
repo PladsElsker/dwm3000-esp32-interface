@@ -6,10 +6,7 @@ param(
 
     [string]$Fqbn = "esp32:esp32:esp32c3:CDCOnBoot=cdc,JTAGAdapter=builtin",
 
-    [string]$ArduinoCli = "arduino-cli",
-
-    [ValidateRange(115200, 2000000)]
-    [int]$Baud = 460800
+    [string]$ArduinoCli = "arduino-cli"
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,7 +22,7 @@ if (-not (Get-Command $ArduinoCli -ErrorAction SilentlyContinue)) {
 
 Write-Host "Uploading precompiled ESP32-C3 firmware to $Port..."
 Write-Host "FQBN: $Fqbn"
-& $ArduinoCli upload --fqbn $Fqbn --port $Port --input-dir $BuildDirectory --upload-property "upload.speed=$Baud" --verbose
+& $ArduinoCli upload --fqbn $Fqbn --port $Port --input-dir $BuildDirectory --verbose
 
 if ($LASTEXITCODE -ne 0) {
     throw "arduino-cli upload failed with exit code $LASTEXITCODE."
