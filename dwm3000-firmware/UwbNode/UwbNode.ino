@@ -707,7 +707,16 @@ static bool readStoredSettings(StoredSettings &stored) {
   stored.periodMs = stored.config.targetPeriodMs;
   stored.timeoutMs = stored.config.transactionTimeoutMs;
   stored.retries = stored.config.retries;
-  if (!preferences.begin("uwb-node", true)) return false;
+  // A factory-fresh NVS partition has no "uwb-node" namespace yet. Opening
+  // a missing namespace read-only fails with ESP_ERR_NVS_NOT_FOUND, so create
+  // the empty namespace with a read-write open, close it, then reopen read-only.
+  // Existing namespaces and saved settings are left untouched.
+  if (!preferences.begin("uwb-node", true)) {
+    if (!preferences.begin("uwb-node", false)) return false;
+    preferences.end();
+    if (!preferences.begin("uwb-node", true)) return false;
+  }
+
   stored.config.deviceId = preferences.getUShort("dev", stored.config.deviceId);
   stored.config.panId = preferences.getUShort("pan", stored.config.panId);
   stored.config.channel = preferences.getUChar("chan", stored.config.channel);
